@@ -32,6 +32,14 @@ typedef struct packed {
     logic [3:0] s1;
 } clock_digits_t;
 
+// Heure programmée de l'alarme : HH:MM.
+typedef struct packed {
+    logic [3:0] h10;
+    logic [3:0] h1;
+    logic [3:0] m10;
+    logic [3:0] m1;
+} alarm_digits_t;
+
 interface bcd_if;
     bcd_with_carry a, b, y;
     modport add(input a, b, output y);
@@ -45,5 +53,8 @@ endinterface
 
 interface digits_if;
     clock_digits_t d;
-    modport out(output d);
+    alarm_digits_t alarm;
+    logic alarm_enabled;
+    logic buzzer;
+    modport out(output d, alarm, alarm_enabled, buzzer);
 endinterface

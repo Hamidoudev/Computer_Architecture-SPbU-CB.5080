@@ -4,7 +4,9 @@
 // Один тип на все три порта интерфейса: bus.a.carry — входной перенос,
 // bus.b.carry должен быть 0, bus.y.carry — выходной перенос.
 module bcd_alu (bcd_if.add bus);
-    wire [4:0] raw  = {1'b0, bus.a.digit} + {1'b0, bus.b.digit} + bus.a.carry;
+wire [4:0] raw = {1'b0, bus.a.digit}
+               + {1'b0, bus.b.digit}
+               + {4'b0000, bus.a.carry};
     wire [3:0] corr = raw[3:0] + 4'd6;
 
     always_comb begin

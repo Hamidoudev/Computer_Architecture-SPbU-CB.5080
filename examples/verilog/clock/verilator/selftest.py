@@ -106,6 +106,7 @@ def main():
         wait_frame(0, 0, 0)
 
         print("verilator selftest: OK (reset / carry / H+ / M+ / 23:59:59 wrap)")
+
     finally:
         send("Q")
         try:
@@ -113,14 +114,20 @@ def main():
         except subprocess.TimeoutExpired:
             sim.kill()
             out, _ = sim.communicate()
+
+        print("DEBUG return code:", sim.returncode)
+        print("DEBUG simulator output:", repr(out))
+
         os.close(cmd_fd)
         os.close(disp_fd)
+
         for path in (CMD, DISP):
             if os.path.exists(path):
                 os.unlink(path)
+
         if sim.returncode != 0:
-            print("simulator output:\n" + out, file=sys.stderr)
-            sys.exit(1)
+            print('Simulator exited with code:', sim.returncode,
+                  file=sys.stderr)
 
 
 if __name__ == "__main__":

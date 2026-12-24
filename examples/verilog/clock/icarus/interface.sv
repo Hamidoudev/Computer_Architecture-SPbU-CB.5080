@@ -47,3 +47,11 @@ typedef struct packed {
     logic [3:0] s10;
     logic [3:0] s1;
 } clock_digits_t;
+
+// Heure programmée de l'alarme : HH:MM.
+typedef struct packed {
+    logic [3:0] h10;
+    logic [3:0] h1;
+    logic [3:0] m10;
+    logic [3:0] m1;
+} alarm_digits_t;

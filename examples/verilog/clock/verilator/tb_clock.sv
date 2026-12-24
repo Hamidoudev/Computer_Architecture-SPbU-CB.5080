@@ -1,20 +1,19 @@
-// ============================================================================
-// Testbench = "железный пульт": читает команды из cmd.fifo и пишет кадры
-// сегментов в disp.fifo. Сам DUT (clock_core) остаётся синтезируемым.
-// V-версия использует интерфейсы и logic/always_comb в DUT.
-// ============================================================================
 `timescale 1ns/1ps
 
 module tb_clock;
-    localparam logic [1:0] LC_COUNT = 2'd0;
-    localparam logic [1:0] LC_RESET = 2'd1;
-    localparam logic [1:0] LC_HOUR  = 2'd2;
-    localparam logic [1:0] LC_MIN   = 2'd3;
+    localparam logic [2:0] LC_COUNT        = 3'd0;
+    localparam logic [2:0] LC_RESET        = 3'd1;
+    localparam logic [2:0] LC_HOUR         = 3'd2;
+    localparam logic [2:0] LC_MIN          = 3'd3;
+    localparam logic [2:0] LC_ALARM_HOUR   = 3'd4;
+    localparam logic [2:0] LC_ALARM_MIN    = 3'd5;
+    localparam logic [2:0] LC_ALARM_ENABLE = 3'd6;
 
-    logic       clk = 1'b0;
-    logic [1:0] cmd = LC_COUNT;
+    logic clk = 1'b0;
+    logic [2:0] cmd = LC_COUNT;
 
     digits_if digits_bus();
+
     clock_core dut (
         .clk(clk),
         .cmd(cmd),
@@ -42,44 +41,48 @@ module tb_clock;
     int n;
     int plus_ret;
     int vcd_en = 0;
-    logic [2047:0] cmd_path;
-    logic [2047:0] disp_path;
-    logic [2047:0] line;
-    logic [63:0]   key;
+    string cmd_path, disp_path, line;
+    string key;
 
-    // Кадр пишется в свежеоткрытый файл и закрывается: $fclose
-    // гарантированно выталкивает строку в FIFO.
     task automatic write_frame;
         begin
+            $display("DEBUG DIGITS: %0d %0d %0d %0d %0d %0d", digits_bus.d.h10, digits_bus.d.h1, digits_bus.d.m10, digits_bus.d.m1, digits_bus.d.s10, digits_bus.d.s1);
+            $display("DEBUG SEGMENTS: %02h %02h %02h %02h %02h %02h", e_h10.q.seg, e_h1.q.seg, e_m10.q.seg, e_m1.q.seg, e_s10.q.seg, e_s1.q.seg);
             frame_fd = $fopen(disp_path, "w");
             if (frame_fd != 0) begin
                 $fdisplay(frame_fd, "S %02h %02h %02h %02h %02h %02h",
                           e_h10.q.seg, e_h1.q.seg, e_m10.q.seg,
-                          e_m1.q.seg,  e_s10.q.seg, e_s1.q.seg);
+                          e_m1.q.seg, e_s10.q.seg, e_s1.q.seg);
+                $fdisplay(frame_fd, "A %0d %0d %0d %0d %0d %0d",
+                          digits_bus.alarm.h10, digits_bus.alarm.h1,
+                          digits_bus.alarm.m10, digits_bus.alarm.m1,
+                          digits_bus.alarm_enabled, digits_bus.buzzer);
                 $fclose(frame_fd);
             end
         end
     endtask
 
-    // Одна команда = один такт = один кадр. Кадр пишется здесь же,
-    // чтобы не зависеть от порядка запуска initial-процессов.
-    task automatic step(input logic [1:0] op);
+    task automatic step(input logic [2:0] op);
         begin
             cmd = op;
+            $display("DEBUG STEP: operation=%0d", op);
             #1 clk = 1'b1;
             #1 clk = 1'b0;
             #1 write_frame();
+            $display("DEBUG STEP: frame written");
         end
     endtask
 
     initial begin
-        cmd_path  = "cmd.fifo";
+        cmd_path = "cmd.fifo";
         disp_path = "disp.fifo";
         plus_ret = $value$plusargs("CMD=%s", cmd_path);
         plus_ret = $value$plusargs("DISP=%s", disp_path);
 
-        // "r+" открывает FIFO без ожидания писателя (O_RDWR).
         cmd_fd = $fopen(cmd_path, "r+");
+         $display("DEBUG: cmd_path=%0s", cmd_path);
+         $display("DEBUG: disp_path=%0s", disp_path);
+         $display("DEBUG: cmd_fd=%0d", cmd_fd);
         if (cmd_fd == 0) begin
             $display("tb: cannot open cmd FIFO");
             $finish;
@@ -90,35 +93,36 @@ module tb_clock;
             $dumpfile("clock.vcd");
             $dumpvars(0, tb_clock);
         end
-        // Кадр во время 0 не шлём: регистры DUT ещё не определены.
-        // Пульт сам шлёт R сразу после старта.
     end
 
-    // Команды приходят из пульта. $fgets блокируется, но это отдельный
-    // Verilog-процесс: тактовый генератор здесь — сам поток команд.
     initial begin
         forever begin
-            line = "                                                        ";
+            line = "";
             n = $fgets(line, cmd_fd);
+             if (n > 0)
+              $display("DEBUG: received command: %0s", line);
             if (n <= 0) begin
                 #1;
-                continue;
+            end else begin
+                n = $sscanf(line, "%s", key);
+                $display("DEBUG PARSE: n=%0d key=[%0s] keyhex=%h", n, key, key);
+                if (n >= 1) begin
+                    case (key)
+                        "T": step(LC_COUNT);
+                        "R": step(LC_RESET);
+                        "H": step(LC_HOUR);
+                        "M": step(LC_MIN);
+                        "I": step(LC_ALARM_HOUR);
+                        "N": step(LC_ALARM_MIN);
+                        "A": step(LC_ALARM_ENABLE);
+                        "Q": begin
+                            $fclose(cmd_fd);
+                            $finish;
+                        end
+                        default: $display("tb: unknown command [%0s]", key);
+                    endcase
+                end
             end
-            n = $sscanf(line, "%s", key);
-            if (n < 1)
-                continue;
-
-            case (key)
-                "T": step(LC_COUNT);
-                "R": step(LC_RESET);
-                "H": step(LC_HOUR);
-                "M": step(LC_MIN);
-                "Q": begin
-                         $fclose(cmd_fd);
-                         $finish;
-                     end
-                default: $display("tb: unknown command [%0s]", key);
-            endcase
         end
     end
 endmodule
